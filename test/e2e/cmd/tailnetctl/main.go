@@ -26,6 +26,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"os/signal"
 	"sort"
@@ -39,7 +40,12 @@ import (
 // OrgFedClientID is the organization-level federated identity the owner's
 // repos already use for e2e (same client as rajsinghtech/tailgate and
 // rajsinghtech/tailvoy). Client IDs and audiences are not secret.
+// TS_ORG_FED_CLIENT_ID overrides it, so a replaced identity only needs a
+// repository variable, not a code change.
 const OrgFedClientID = "TbqNGJkY5611CNTRL-kz4CwX2LK721CNTRL"
+
+// orgFedClientIDEnv names the variable that overrides OrgFedClientID.
+const orgFedClientIDEnv = "TS_ORG_FED_CLIENT_ID"
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -102,7 +108,11 @@ func (a *app) flags(name string, c *common) *flag.FlagSet {
 	fs := flag.NewFlagSet(name, flag.ContinueOnError)
 	fs.SetOutput(a.errw)
 	fs.StringVar(&c.apiBase, "api-base", tailnet.DefaultAPIBase, "Tailscale API base URL")
-	fs.StringVar(&c.orgClientID, "org-client-id", OrgFedClientID, "org-level federated identity client ID")
+	orgID := OrgFedClientID
+	if v := strings.TrimSpace(a.getenv(orgFedClientIDEnv)); v != "" {
+		orgID = v
+	}
+	fs.StringVar(&c.orgClientID, "org-client-id", orgID, "org-level federated identity client ID (default $"+orgFedClientIDEnv+", else the built-in one)")
 	fs.BoolVar(&c.dryRun, "dry-run", false, "print what would happen without creating or deleting anything")
 	fs.IntVar(&c.attempts, "attempts", 10, "delete attempts per tailnet")
 	fs.DurationVar(&c.backoff, "backoff", 2*time.Second, "first retry wait, doubled each attempt")
@@ -122,8 +132,29 @@ func (a *app) client(c common) (*tailnet.Client, error) {
 	if !ok {
 		return nil, errors.New("no org credentials: set TS_API_ACCESS_TOKEN, or run in a GitHub Actions job with id-token: write")
 	}
-	cl.Org = cl.WIFToken(o, c.orgClientID, "")
+	cl.Org = orgIdentityHint(cl.WIFToken(o, c.orgClientID, ""), c.orgClientID)
 	return cl, nil
+}
+
+// orgIdentityHint explains token-exchange rejections of the org identity.
+// A 404 means the identity no longer exists; a 401 means it exists but no
+// longer trusts this job (deleted, edited, or its subject or claim rules
+// don't match). Neither is fixable from code, and both stop create, delete
+// and janitor before they reach any tailnet.
+func orgIdentityHint(ts tailnet.TokenSource, clientID string) tailnet.TokenSource {
+	return func(ctx context.Context) (string, error) {
+		tok, err := ts(ctx)
+		var he *tailnet.HTTPError
+		if err != nil && errors.As(err, &he) && strings.HasSuffix(he.Path, "/oauth/token-exchange") {
+			switch he.Status {
+			case http.StatusNotFound:
+				return "", fmt.Errorf("org federated identity %s not found (deleted?); create a new org-level federated identity and set %s or --org-client-id: %w", clientID, orgFedClientIDEnv, err)
+			case http.StatusUnauthorized, http.StatusForbidden:
+				return "", fmt.Errorf("org federated identity %s rejected this job's OIDC token; check its issuer, subject and claim rules, or point %s at a working identity: %w", clientID, orgFedClientIDEnv, err)
+			}
+		}
+		return tok, err
+	}
 }
 
 // childToken returns a token source for a recorded tailnet, through the
@@ -542,7 +573,11 @@ func (a *app) token(ctx context.Context, args []string) error {
 		return errors.New("needs a GitHub OIDC token (id-token: write)")
 	}
 	cl := tailnet.New(c.apiBase, nil)
-	tok, err := cl.WIFToken(o, clientID, audience)(ctx)
+	ts := cl.WIFToken(o, clientID, audience)
+	if clientID == c.orgClientID {
+		ts = orgIdentityHint(ts, clientID)
+	}
+	tok, err := ts(ctx)
 	if err != nil {
 		return err
 	}

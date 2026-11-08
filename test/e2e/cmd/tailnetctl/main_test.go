@@ -449,3 +449,49 @@ func TestUsageErrors(t *testing.T) {
 		t.Fatal("bad usage did not exit 2")
 	}
 }
+
+func TestOrgClientIDFromEnv(t *testing.T) {
+	h := newHarness(t)
+	h.env["TS_ORG_FED_CLIENT_ID"] = "org-fed"
+	a := &app{
+		getenv: func(k string) string { return h.env[k] },
+		out:    &h.stdout, errw: &h.stderr,
+		now:   func() time.Time { return now },
+		sleep: func(time.Duration) {},
+	}
+	// No --org-client-id: the env var has to pick the identity.
+	if code := a.run(context.Background(), []string{"token", "--api-base", h.fake.URL()}); code != 0 {
+		t.Fatalf("exit %d: %s", code, h.stderr.String())
+	}
+	if strings.TrimSpace(h.stdout.String()) != tailnettest.OrgToken {
+		t.Fatalf("token output %q", h.stdout.String())
+	}
+}
+
+func TestMissingOrgIdentityIsExplained(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		code int
+		want string
+	}{
+		{"deleted", 404, "not found (deleted?)"},
+		{"untrusted", 401, "rejected this job's OIDC token"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness(t)
+			h.fake.ExchangeStatus = tc.code
+			dir := t.TempDir()
+			tn := h.leftover(dir, "tailnetlink-ci-77-1-src", time.Minute, true)
+			if code := h.run("delete", "--run-id", "77", "--state-dir", dir); code == 0 {
+				t.Fatal("delete succeeded without an org token")
+			}
+			msg := h.stderr.String()
+			if !strings.Contains(msg, "org federated identity org-fed") || !strings.Contains(msg, tc.want) || !strings.Contains(msg, "TS_ORG_FED_CLIENT_ID") {
+				t.Fatalf("unhelpful error: %s", msg)
+			}
+			if !has(h.fake.Tailnets(), tn.DisplayName) {
+				t.Fatal("tailnet vanished without a delete call")
+			}
+		})
+	}
+}
