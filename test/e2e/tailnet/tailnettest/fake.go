@@ -49,6 +49,7 @@ type Fake struct {
 	SilentDeletes    int  // the next N deletes return 200 but keep the tailnet
 	ForbidAllDeletes bool // every delete returns 403
 	PageSize         int  // list page size, default 100
+	ExchangeStatus   int  // if set, token exchange for the org identity returns this status
 }
 
 // New starts a fake. Close it with t.Cleanup automatically.
@@ -156,6 +157,14 @@ func (f *Fake) serve(w http.ResponseWriter, r *http.Request) {
 	case p == "/api/v2/oauth/token-exchange":
 		_ = r.ParseForm()
 		cid, jwt := r.PostFormValue("client_id"), r.PostFormValue("jwt")
+		if cid == "org-fed" && f.ExchangeStatus != 0 {
+			msg := `{"message":"not found"}`
+			if f.ExchangeStatus == http.StatusUnauthorized {
+				msg = `{"message":"federated identity invalid"}`
+			}
+			http.Error(w, msg, f.ExchangeStatus)
+			return
+		}
 		if jwt != "jwt-for-api.tailscale.com/"+cid {
 			http.Error(w, `{"message":"Unauthorized"}`, http.StatusUnauthorized)
 			return

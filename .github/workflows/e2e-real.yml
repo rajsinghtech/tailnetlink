@@ -24,6 +24,9 @@ concurrency:
 
 env:
   STATE_ARTIFACT: e2e-tailnets-${{ github.run_id }}-${{ github.run_attempt }}
+  # Org-level federated identity for create and list. Empty falls back to the
+  # one built into tailnetctl; set the repository variable to rotate it.
+  TS_ORG_FED_CLIENT_ID: ${{ vars.TS_ORG_FED_CLIENT_ID }}
 
 jobs:
   setup-tailnet:

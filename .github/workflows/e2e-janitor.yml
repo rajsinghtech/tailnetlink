@@ -24,6 +24,10 @@ concurrency:
   group: e2e-janitor
   cancel-in-progress: false
 
+env:
+  # Same org identity override as e2e-real.
+  TS_ORG_FED_CLIENT_ID: ${{ vars.TS_ORG_FED_CLIENT_ID }}
+
 jobs:
   janitor:
     if: github.repository == 'rajsinghtech/tailnetlink'
