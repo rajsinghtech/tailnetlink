@@ -205,7 +205,7 @@ func (s *exchangeServer) handler(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	switch {
 	case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/keys"):
-		_, _ = w.Write([]byte(`{"id":"k1","key":"tskey-auth-from-wif"}`))
+		_, _ = w.Write([]byte(`{"id":"k1","key":"fake-auth-key-from-wif"}`))
 	default:
 		_, _ = w.Write([]byte(`{"devices":[]}`))
 	}
@@ -233,7 +233,7 @@ func TestClientIDTokenFromEnvMintsKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if key.Key != "tskey-auth-from-wif" {
+	if key.Key != "fake-auth-key-from-wif" {
 		t.Fatalf("key = %+v", key)
 	}
 	es.mu.Lock()
