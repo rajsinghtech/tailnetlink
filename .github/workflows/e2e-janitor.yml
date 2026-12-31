@@ -4,9 +4,13 @@ name: E2E janitor
 # two hours (a run takes under an hour). Only display names matching
 # tailnetlink-ci-<run>-<attempt>-<role> are ever touched. A tailnet it can't
 # delete fails the job, so a leak shows up as a red run.
+# Manual only for now. The hourly schedule is paused because the org-level
+# federated identity it exchanges for a token no longer exists, so every
+# scheduled run failed at the token exchange before reaching any tailnet.
+# Restore the schedule once a replacement identity is configured:
+#   schedule:
+#     - cron: "23 * * * *"
 on:
-  schedule:
-    - cron: "23 * * * *"
   workflow_dispatch:
     inputs:
       older_than:

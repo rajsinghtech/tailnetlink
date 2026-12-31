@@ -12,4 +12,4 @@
 
 ## Real e2e cleanup
 
-Every run creates `tailnetlink-ci-<run>-<attempt>-<role>` tailnets and must delete them with `confirmed gone`. The hourly janitor deletes stale CI names older than ~2h. Roles may include digits (`dst2`); ParseName must accept them or cleanup will miss the tailnet.
+Every run creates `tailnetlink-ci-<run>-<attempt>-<role>` tailnets and must delete them with `confirmed gone`. The janitor workflow (`e2e-janitor.yml`, manual dispatch while its hourly schedule is paused) deletes stale CI names older than ~2h. Roles may include digits (`dst2`); ParseName must accept them or cleanup will miss the tailnet.
